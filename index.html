@@ -88,6 +88,11 @@ dialog input,dialog select,dialog textarea{width:100%;font:inherit;font-size:16p
 dialog input[type=color]{height:44px;padding:4px}
 dialog select option{color:#10303a}
 .err{color:#d63b3b;font-size:14px;min-height:0;margin:0}.err:empty{display:none}
+.multi{max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:4px 8px}
+.fld{margin:0 0 10px;font-size:14px}.fld>span{display:block;opacity:.75;margin-bottom:3px}
+dialog label.chk{display:flex;gap:8px;align-items:center;margin:0;padding:6px 0;font-size:15px}
+dialog label.chk input{width:20px;height:20px;flex:none}dialog label.chk span{display:inline;opacity:1;margin:0}
+.mut{opacity:.7;font-size:14px}
 .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .acts .pri{background:var(--acc);color:#fff;font-weight:600}
 .acts button:disabled{opacity:.6}
@@ -111,7 +116,7 @@ dialog select option{color:#10303a}
 <button class="tabbtn" id="openList">Liste</button>
 <div class="hint" id="hint">Zoome pour voir les citoyens</div>
 <div class="note" id="note" role="status"></div>
-<div class="abar" id="abar"><b>Mode admin</b><button id="aCit">＋ Citoyen</button><button id="aBat">＋ Bâtiment</button><button id="aPays">Pays</button><button id="aJour">Jour +1</button><button id="aOut">Se déconnecter</button></div>
+<div class="abar" id="abar"><b>Mode admin</b><button id="aCit">＋ Citoyen</button><button id="aMaison">＋ Maison</button><button id="aBat">＋ Bâtiment</button><button id="aPays">Pays</button><button id="aJour">Jour +1</button><button id="aOut">Se déconnecter</button></div>
 <div class="place" id="place" hidden><span></span><button>Annuler</button></div>
 <dialog id="dlg"><form id="dlgF"><h3 id="dlgT"></h3><div id="dlgB"></div><p class="err" id="dlgE" role="alert"></p><div class="acts"><button type="button" id="dlgX">Annuler</button><button type="submit" class="pri" id="dlgOk">Enregistrer</button></div></form></dialog>
 
@@ -341,6 +346,7 @@ const TYPES={
 const typ=t=>TYPES[t]||TYPES.batiment;
 const ROLES=["Citoyen","Député","Président","Ministre","Juge","Policier","Soldat","Maître du jeu"];
 const MJ="Maître du jeu";
+const num=n=>Number(n||0).toLocaleString("fr-FR");
 const roleTxt=r=>r===MJ?"👑 "+MJ:(r||"Citoyen");
 const COULEURS=["#e07a2f","#3a86c8","#8e5bd1","#2f9e6b","#d64560","#c99a1d","#1f8fa3","#6b7a8f"];
 
@@ -444,11 +450,24 @@ function show(k,id){
   if(k==='p'){
     ico.style.background=it.couleur||'#3a86c8';ico.innerHTML=it.img?`<img alt="" src="${esc(it.img)}">`:ini(it.nom);
     document.getElementById('cKind').textContent=roleTxt(it.role);
-    dl.innerHTML=(it.metier?`<dt>Métier</dt><dd>${esc(it.metier)}</dd>`:'')+(it.age?`<dt>Âge</dt><dd>${esc(it.age)} ans</dd>`:'');
+    const job=LIEUX.find(l=>l.id===it.travail);
+    dl.innerHTML=(it.metier?`<dt>Métier</dt><dd>${esc(it.metier)}</dd>`:'')+(it.age?`<dt>Âge</dt><dd>${esc(it.age)} ans</dd>`:'')
+      +`<dt>Travail</dt><dd>${job?esc(job.nom):'Sans emploi'}</dd><dt>Argent</dt><dd>${num(it.argent)} pièces</dd>`;
   }else if(k==='l'){
     const t=typ(it.type);
     ico.style.background=it.type==='lieu'?'var(--acc)':'#fff';ico.textContent=it.type==='lieu'?'●':t.e;
-    document.getElementById('cKind').textContent=t.n;dl.innerHTML='';
+    document.getElementById('cKind').textContent=t.n;
+    let d='';
+    if(it.type==='maison')d+=`<dt>Habitants</dt><dd>${num(it.habitants)}</dd>`;
+    else if(it.type!=='lieu'){
+      const own=PERSOS.find(p=>p.id===it.proprietaire),emps=PERSOS.filter(p=>p.travail===it.id);
+      d+=`<dt>Propriétaire</dt><dd>${own?esc(own.nom):'L’État'}</dd>`
+        +`<dt>Employés</dt><dd>${emps.length?emps.map(p=>esc(p.nom)).join(', '):'Aucun'}</dd>`
+        +`<dt>Salaire</dt><dd>${num(it.salaire)} pièces / jour / employé</dd>`
+        +`<dt>Rapporte</dt><dd>${num(it.revenu)} pièces / jour</dd>`;
+    }
+    if(it.type!=='lieu'&&Number(it.prix))d+=`<dt>Prix</dt><dd>${num(it.prix)} pièces</dd>`;
+    dl.innerHTML=d;
   }else{
     ico.style.background='#5f9a3d';ico.textContent='⚑';
     document.getElementById('cKind').textContent=it.voisin?'Pays voisin · touche notre frontière':'Pays lointain';
@@ -474,7 +493,7 @@ function renderList(){
   const s=q.value.trim().toLowerCase(),m=o=>!s||o.nom.toLowerCase().includes(s);
   let h='';
   if(tab==='cit')h=PERSOS.filter(m).map(p=>row('p',p,[roleTxt(p.role),p.metier].filter(Boolean).join(' · '),p.couleur||'#3a86c8',p.img?`<img alt="" src="${esc(p.img)}">`:ini(p.nom))).join('');
-  if(tab==='lieux')h=LIEUX.filter(m).map(l=>row('l',l,typ(l.type).n,l.type==='lieu'?'var(--acc)':'#fff',l.type==='lieu'?'●':typ(l.type).e)).join('');
+  if(tab==='lieux')h=LIEUX.filter(m).map(l=>row('l',l,typ(l.type).n+(l.type==='maison'?` · ${num(l.habitants)} habitant${Number(l.habitants)>1?'s':''}`:''),l.type==='lieu'?'var(--acc)':'#fff',l.type==='lieu'?'●':typ(l.type).e)).join('');
   if(tab==='pays')h=VOISINS.filter(m).map(v=>row('v',v,`${v.voisin?'Voisin':'Lointain'} · ${v.relation}`,'#5f9a3d','⚑')).join('');
   const vide=tab==='cit'&&!PERSOS.length?'Aucun citoyen pour l’instant.':tab==='lieux'&&!LIEUX.length?'Aucun lieu pour l’instant.':'Rien trouvé.';
   list.innerHTML=h||`<div class="empty">${vide}</div>`;
@@ -526,16 +545,17 @@ document.getElementById('dlgX').onclick=()=>dlg.close();
 function field(f){
   const v=f.value??'';
   if(f.type==='select')return `<select name="${f.k}">${f.options.map(o=>{const [val,txt]=Array.isArray(o)?o:[o,o];return `<option value="${esc(val)}"${String(val)===String(v)?' selected':''}>${esc(txt)}</option>`;}).join('')}</select>`;
+  if(f.type==='multi')return f.options.length?`<div class="multi">${f.options.map(([val,txt])=>`<label class="chk"><input type="checkbox" name="${f.k}" value="${esc(val)}"${(f.value||[]).includes(val)?' checked':''}><span>${esc(txt)}</span></label>`).join('')}</div>`:'<p class="mut">Aucun citoyen pour l’instant.</p>';
   if(f.type==='textarea')return `<textarea name="${f.k}" rows="3">${esc(v)}</textarea>`;
   return `<input name="${f.k}" type="${f.type||'text'}" value="${esc(v)}"${f.req?' required':''}${f.type==='number'?' step="1"':''}${f.auto?` autocomplete="${f.auto}"`:''}${f.ph?` placeholder="${esc(f.ph)}"`:''}>`;
 }
 function ask({title,msg='',fields=[],ok='Enregistrer',danger=false,onOk}){
   document.getElementById('dlgT').textContent=title;
-  dlgB.innerHTML=(msg?`<p>${esc(msg)}</p>`:'')+fields.map(f=>`<label><span>${esc(f.label)}</span>${field(f)}</label>`).join('');
+  dlgB.innerHTML=(msg?`<p>${esc(msg)}</p>`:'')+fields.map(f=>f.type==='multi'?`<div class="fld"><span>${esc(f.label)}</span>${field(f)}</div>`:`<label><span>${esc(f.label)}</span>${field(f)}</label>`).join('');
   dlgOk.textContent=ok;dlgOk.classList.toggle('danger',danger);dlgE.textContent='';dlgOk.disabled=false;
   dlgF.onsubmit=async e=>{
     e.preventDefault();const v={};
-    for(const f of fields){let x=dlgF.elements[f.k].value;if(typeof x==='string')x=x.trim();
+    for(const f of fields){if(f.type==='multi'){v[f.k]=[...dlgF.querySelectorAll(`input[name="${f.k}"]:checked`)].map(i=>i.value);continue;}let x=dlgF.elements[f.k].value;if(typeof x==='string')x=x.trim();
       if(f.type==='number')x=x===''?null:Math.round(Number(x));v[f.k]=x===''?null:x;}
     dlgOk.disabled=true;let err=null;
     try{err=await onOk(v);}catch(ex){err=ex.message||'Erreur';}
@@ -545,9 +565,28 @@ function ask({title,msg='',fields=[],ok='Enregistrer',danger=false,onOk}){
   dlg.showModal();
   dlgB.querySelector('input,select,textarea')?.focus();
 }
+const errMsg=e=>e.code==='42501'||/JWT|permission/i.test(e.message)?'Tu n’es plus connecté en admin. Reconnecte-toi.':'Erreur : '+e.message;
 async function save(query){
   const {error}=await query;
-  if(error)return error.code==='42501'||/JWT|permission/i.test(error.message)?'Tu n’es plus connecté en admin. Reconnecte-toi.':'Erreur : '+error.message;
+  if(error)return errMsg(error);
+  await load();return null;
+}
+// bâtiment : prix payé par le pays à la construction, employés
+async function saveBat(id,v,x,y){
+  const emp=v._emp;delete v._emp;
+  const prix=Number(v.prix||0);
+  if(!id&&prix>Number(PAYS.argent||0))return `Pas assez d’argent : le pays a ${num(PAYS.argent)} pièces, il en faut ${num(prix)}.`;
+  let bid=id;
+  if(id){const {error}=await sb.from('batiments').update(v).eq('id',id);if(error)return errMsg(error);}
+  else{
+    const {data,error}=await sb.from('batiments').insert({...v,x,y}).select('id').single();if(error)return errMsg(error);bid=data.id;
+    if(prix){const {error:e}=await sb.from('pays').update({argent:Number(PAYS.argent||0)-prix}).eq('id',1);if(e)return errMsg(e);}
+  }
+  if(Array.isArray(emp)){
+    const out=PERSOS.filter(p=>p.travail===bid&&!emp.includes(p.id)).map(p=>p.id);
+    if(out.length){const {error}=await sb.from('citoyens').update({travail:null}).in('id',out);if(error)return errMsg(error);}
+    if(emp.length){const {error}=await sb.from('citoyens').update({travail:bid}).in('id',emp);if(error)return errMsg(error);}
+  }
   await load();return null;
 }
 
@@ -597,30 +636,54 @@ const citFields=p=>[
   {k:'age',label:'Âge',type:'number',value:p.age},
   {k:'couleur',label:'Couleur',type:'color',value:p.couleur||COULEURS[Math.floor(Math.random()*COULEURS.length)]},
   {k:'img',label:'Image du personnage (lien PNG, facultatif)',type:'url',value:p.img,ph:'https://…'},
+  {k:'argent',label:'Argent (pièces)',type:'number',req:true,value:p.argent??0},
+  {k:'travail',label:'Travail',type:'select',options:[['','Sans emploi'],...LIEUX.filter(l=>l.type!=='lieu'&&l.type!=='maison').map(l=>[l.id,l.nom])],value:p.travail||''},
   {k:'description',label:'Description',type:'textarea',value:p.description}];
+const prixField=b=>b.id?[]:[{k:'prix',label:'Prix (payé avec l’argent du pays)',type:'number',req:true,value:0}];
+const maisonFields=b=>[
+  {k:'nom',label:'Nom',req:true,value:b.nom||'Maison'},
+  {k:'habitants',label:'Nombre d’habitants',type:'number',req:true,value:b.habitants??0},
+  ...prixField(b),
+  {k:'description',label:'Description',type:'textarea',value:b.description}];
+const lieuFields=b=>[
+  {k:'nom',label:'Nom',req:true,value:b.nom},
+  {k:'description',label:'Description',type:'textarea',value:b.description}];
 const batFields=b=>[
   {k:'nom',label:'Nom',req:true,value:b.nom},
-  {k:'type',label:'Type',type:'select',options:Object.entries(TYPES).map(([k,t])=>[k,(t.e?t.e+' ':'')+t.n]),value:b.type||'maison'},
+  {k:'type',label:'Type',type:'select',options:Object.entries(TYPES).filter(([k])=>k!=='maison').map(([k,t])=>[k,(t.e?t.e+' ':'')+t.n]),value:b.type||'boutique'},
+  ...prixField(b),
+  {k:'proprietaire',label:'Propriétaire',type:'select',options:[['','L’État (personne)'],...PERSOS.map(p=>[p.id,p.nom])],value:b.proprietaire||''},
+  {k:'_emp',label:'Employés',type:'multi',options:PERSOS.map(p=>{const j=LIEUX.find(l=>l.id===p.travail&&l.id!==b.id);return [p.id,p.nom+(j?` (travaille à ${j.nom})`:'')];}),value:b.id?PERSOS.filter(p=>p.travail===b.id).map(p=>p.id):[]},
+  {k:'salaire',label:'Salaire par employé (pièces / jour)',type:'number',req:true,value:b.salaire??0},
+  {k:'revenu',label:'Rapporte au pays (pièces / jour)',type:'number',req:true,value:b.revenu??0},
   {k:'description',label:'Description',type:'textarea',value:b.description}];
+const fieldsFor=b=>b.type==='maison'?maisonFields(b):b.type==='lieu'?lieuFields(b):batFields(b);
 
 document.getElementById('aCit').onclick=()=>startPlace('Clique sur la carte pour placer le citoyen',(x,y)=>
   ask({title:'Nouveau citoyen',fields:citFields({}),ok:'Ajouter',onOk:v=>save(sb.from('citoyens').insert({...v,x,y}))}));
+document.getElementById('aMaison').onclick=()=>startPlace('Clique sur la carte pour placer la maison',(x,y)=>
+  ask({title:'Nouvelle maison',fields:maisonFields({}),ok:'Construire',onOk:v=>saveBat(null,{...v,type:'maison'},x,y)}));
 document.getElementById('aBat').onclick=()=>startPlace('Clique sur la carte pour placer le bâtiment',(x,y)=>
-  ask({title:'Nouveau bâtiment',fields:batFields({}),ok:'Ajouter',onOk:v=>save(sb.from('batiments').insert({...v,x,y}))}));
+  ask({title:'Nouveau bâtiment',fields:batFields({}),ok:'Construire',onOk:v=>saveBat(null,v,x,y)}));
 document.getElementById('aPays').onclick=()=>ask({title:'Notre pays',fields:[
   {k:'nom',label:'Nom du pays',req:true,value:PAYS.nom},
   {k:'jour',label:'Jour',type:'number',req:true,value:PAYS.jour},
   {k:'sous_titre',label:'Sous-titre',value:PAYS.sous_titre},
   {k:'argent',label:'Argent (pièces)',type:'number',req:true,value:PAYS.argent}],
   onOk:v=>save(sb.from('pays').update(v).eq('id',1))});
-document.getElementById('aJour').onclick=()=>ask({title:'Passer au jour '+(Number(PAYS.jour)+1)+' ?',ok:'Jour suivant',
-  onOk:()=>save(sb.from('pays').update({jour:Number(PAYS.jour)+1}).eq('id',1))});
+document.getElementById('aJour').onclick=()=>{
+  const rev=LIEUX.reduce((s,l)=>s+Number(l.revenu||0),0);
+  const sal=PERSOS.reduce((s,p)=>{const b=LIEUX.find(l=>l.id===p.travail);return s+(b?Number(b.salaire||0):0);},0);
+  ask({title:'Passer au jour '+(Number(PAYS.jour)+1)+' ?',ok:'Jour suivant',
+    msg:`Revenus des bâtiments : +${num(rev)} pièces. Salaires payés aux employés : −${num(sal)} pièces. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal)} pièces.`,
+    onOk:async()=>{const {error}=await sb.rpc('passer_jour');if(error)return errMsg(error);await load();return null;}});
+};
 
 cAct.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||!cur)return;
   const {k,id}=cur,it=find(k,id);if(!it)return;
   const table=k==='p'?'citoyens':'batiments';
-  if(b.dataset.a==='edit')ask({title:'Modifier '+it.nom,fields:k==='p'?citFields(it):batFields(it),onOk:v=>save(sb.from(table).update(v).eq('id',id))});
+  if(b.dataset.a==='edit')ask({title:'Modifier '+it.nom,fields:k==='p'?citFields(it):fieldsFor(it),onOk:v=>k==='p'?save(sb.from(table).update(v).eq('id',id)):saveBat(id,v)});
   if(b.dataset.a==='move'){card.classList.remove('on');startPlace('Clique sur la nouvelle place de '+it.nom,(x,y)=>save(sb.from(table).update({x,y}).eq('id',id)).then(err=>{if(err)setNote(err);}));}
   if(b.dataset.a==='del')ask({title:'Supprimer '+it.nom+' ?',msg:'C’est définitif.',ok:'Supprimer',danger:true,
     onOk:async()=>{const err=await save(sb.from(table).delete().eq('id',id));if(!err)closeCard();return err;}});
