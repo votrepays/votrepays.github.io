@@ -458,7 +458,7 @@ function show(k,id){
     ico.style.background=it.type==='lieu'?'var(--acc)':'#fff';ico.textContent=it.type==='lieu'?'●':t.e;
     document.getElementById('cKind').textContent=t.n;
     let d='';
-    if(it.type==='maison')d+=`<dt>Habitants</dt><dd>${num(it.habitants)}</dd>`;
+    if(it.type==='maison'){const own=PERSOS.find(p=>p.id===it.proprietaire);d+=`<dt>Propriétaire</dt><dd>${own?esc(own.nom):'L’État'}</dd><dt>Habitants</dt><dd>${num(it.habitants)}</dd>`;}
     else if(it.type!=='lieu'){
       const own=PERSOS.find(p=>p.id===it.proprietaire),emps=PERSOS.filter(p=>p.travail===it.id);
       d+=`<dt>Propriétaire</dt><dd>${own?esc(own.nom):'L’État'}</dd>`
@@ -643,6 +643,7 @@ const prixField=b=>b.id?[]:[{k:'prix',label:'Prix (payé avec l’argent du pays
 const maisonFields=b=>[
   {k:'nom',label:'Nom',req:true,value:b.nom||'Maison'},
   {k:'habitants',label:'Nombre d’habitants',type:'number',req:true,value:b.habitants??0},
+  {k:'proprietaire',label:'Propriétaire',type:'select',options:[['','L’État (personne)'],...PERSOS.map(p=>[p.id,p.nom])],value:b.proprietaire||''},
   ...prixField(b),
   {k:'description',label:'Description',type:'textarea',value:b.description}];
 const lieuFields=b=>[
