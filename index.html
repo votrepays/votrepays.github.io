@@ -339,7 +339,9 @@ const TYPES={
   batiment:{n:"Bâtiment",e:"🏢"}
 };
 const typ=t=>TYPES[t]||TYPES.batiment;
-const ROLES=["Citoyen","Député","Président","Ministre","Juge","Policier","Soldat"];
+const ROLES=["Citoyen","Député","Président","Ministre","Juge","Policier","Soldat","Maître du jeu"];
+const MJ="Maître du jeu";
+const roleTxt=r=>r===MJ?"👑 "+MJ:(r||"Citoyen");
 const COULEURS=["#e07a2f","#3a86c8","#8e5bd1","#2f9e6b","#d64560","#c99a1d","#1f8fa3","#6b7a8f"];
 
 // lieux, bâtiments et citoyens
@@ -356,7 +358,7 @@ function drawLieux(){
 function drawCits(){
   citsG.innerHTML=PERSOS.map(p=>`<g class="ent" data-k="p" data-id="${esc(p.id)}" transform="translate(${p.x},${p.y})" tabindex="0" role="button" aria-label="${esc(p.nom)}">
   <circle class="halo" r="40" fill="#fff" fill-opacity=".55"/>
-  <g filter="url(#sh)"><circle r="23" fill="#fff"/>${p.img?`<circle r="19" fill="${esc(p.couleur||'#3a86c8')}"/><image href="${esc(p.img)}" x="-20" y="-20" width="40" height="40" clip-path="url(#av)" preserveAspectRatio="xMidYMid slice"/>`:`<circle r="19" fill="${esc(p.couleur||'#3a86c8')}"/><text y="7" text-anchor="middle" style="font:700 18px Fredoka,sans-serif;fill:#fff">${ini(p.nom)}</text>`}</g>
+  ${p.role===MJ?`<text y="-30" text-anchor="middle" style="font-size:22px">👑</text>`:''}<g filter="url(#sh)"><circle r="23" fill="${p.role===MJ?'#f5c542':'#fff'}"/>${p.img?`<circle r="19" fill="${esc(p.couleur||'#3a86c8')}"/><image href="${esc(p.img)}" x="-20" y="-20" width="40" height="40" clip-path="url(#av)" preserveAspectRatio="xMidYMid slice"/>`:`<circle r="19" fill="${esc(p.couleur||'#3a86c8')}"/><text y="7" text-anchor="middle" style="font:700 18px Fredoka,sans-serif;fill:#fff">${ini(p.nom)}</text>`}</g>
   <text class="cname" y="50" text-anchor="middle">${esc(p.nom)}</text></g>`).join('');
 }
 
@@ -441,7 +443,7 @@ function show(k,id){
   const ico=document.getElementById('cIco'),dl=document.getElementById('cDl');
   if(k==='p'){
     ico.style.background=it.couleur||'#3a86c8';ico.innerHTML=it.img?`<img alt="" src="${esc(it.img)}">`:ini(it.nom);
-    document.getElementById('cKind').textContent=it.role||'Citoyen';
+    document.getElementById('cKind').textContent=roleTxt(it.role);
     dl.innerHTML=(it.metier?`<dt>Métier</dt><dd>${esc(it.metier)}</dd>`:'')+(it.age?`<dt>Âge</dt><dd>${esc(it.age)} ans</dd>`:'');
   }else if(k==='l'){
     const t=typ(it.type);
@@ -471,7 +473,7 @@ const row=(k,o,sub,bg,txt)=>`<button class="row" data-k="${k}" data-id="${esc(o.
 function renderList(){
   const s=q.value.trim().toLowerCase(),m=o=>!s||o.nom.toLowerCase().includes(s);
   let h='';
-  if(tab==='cit')h=PERSOS.filter(m).map(p=>row('p',p,[p.role||'Citoyen',p.metier].filter(Boolean).join(' · '),p.couleur||'#3a86c8',p.img?`<img alt="" src="${esc(p.img)}">`:ini(p.nom))).join('');
+  if(tab==='cit')h=PERSOS.filter(m).map(p=>row('p',p,[roleTxt(p.role),p.metier].filter(Boolean).join(' · '),p.couleur||'#3a86c8',p.img?`<img alt="" src="${esc(p.img)}">`:ini(p.nom))).join('');
   if(tab==='lieux')h=LIEUX.filter(m).map(l=>row('l',l,typ(l.type).n,l.type==='lieu'?'var(--acc)':'#fff',l.type==='lieu'?'●':typ(l.type).e)).join('');
   if(tab==='pays')h=VOISINS.filter(m).map(v=>row('v',v,`${v.voisin?'Voisin':'Lointain'} · ${v.relation}`,'#5f9a3d','⚑')).join('');
   const vide=tab==='cit'&&!PERSOS.length?'Aucun citoyen pour l’instant.':tab==='lieux'&&!LIEUX.length?'Aucun lieu pour l’instant.':'Rien trouvé.';
