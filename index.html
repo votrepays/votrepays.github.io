@@ -93,6 +93,7 @@ dialog select option{color:#10303a}
 dialog label.chk{display:flex;gap:8px;align-items:center;margin:0;padding:6px 0;font-size:15px}
 dialog label.chk input{width:20px;height:20px;flex:none}dialog label.chk span{display:inline;opacity:1;margin:0}
 .mut{opacity:.7;font-size:14px}
+.neg{color:#d63b3b;font-weight:600}
 .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .acts .pri{background:var(--acc);color:#fff;font-weight:600}
 .acts button:disabled{opacity:.6}
@@ -452,7 +453,7 @@ function show(k,id){
     document.getElementById('cKind').textContent=roleTxt(it.role);
     const job=LIEUX.find(l=>l.id===it.travail);
     dl.innerHTML=(it.metier?`<dt>Métier</dt><dd>${esc(it.metier)}</dd>`:'')+(it.age?`<dt>Âge</dt><dd>${esc(it.age)} ans</dd>`:'')
-      +`<dt>Travail</dt><dd>${job?esc(job.nom):'Sans emploi'}</dd><dt>Argent</dt><dd>${num(it.argent)} pièces</dd>`;
+      +`<dt>Travail</dt><dd>${job?esc(job.nom):'Sans emploi'}</dd><dt>Tirelire</dt><dd${Number(it.argent)<0?' class="neg"':''}>${num(it.argent)} pièces${Number(it.argent)<0?' (dette)':''}</dd>`;
   }else if(k==='l'){
     const t=typ(it.type);
     ico.style.background=it.type==='lieu'?'var(--acc)':'#fff';ico.textContent=it.type==='lieu'?'●':t.e;
@@ -575,12 +576,16 @@ async function save(query){
 async function saveBat(id,v,x,y){
   const emp=v._emp;delete v._emp;
   const prix=Number(v.prix||0);
-  if(!id&&prix>Number(PAYS.argent||0))return `Pas assez d’argent : le pays a ${num(PAYS.argent)} pièces, il en faut ${num(prix)}.`;
+  const own=v.proprietaire?PERSOS.find(p=>p.id===v.proprietaire):null;
+  if(!id&&prix){
+    if(own&&prix>Number(own.argent||0))return `Pas assez d’argent : ${own.nom} a ${num(own.argent)} pièces dans sa tirelire, il en faut ${num(prix)}.`;
+    if(!own&&prix>Number(PAYS.argent||0))return `Pas assez d’argent : le pays a ${num(PAYS.argent)} pièces, il en faut ${num(prix)}.`;
+  }
   let bid=id;
   if(id){const {error}=await sb.from('batiments').update(v).eq('id',id);if(error)return errMsg(error);}
   else{
     const {data,error}=await sb.from('batiments').insert({...v,x,y}).select('id').single();if(error)return errMsg(error);bid=data.id;
-    if(prix){const {error:e}=await sb.from('pays').update({argent:Number(PAYS.argent||0)-prix}).eq('id',1);if(e)return errMsg(e);}
+    if(prix){const {error:e}=own?await sb.from('citoyens').update({argent:Number(own.argent||0)-prix}).eq('id',own.id):await sb.from('pays').update({argent:Number(PAYS.argent||0)-prix}).eq('id',1);if(e)return errMsg(e);}
   }
   if(Array.isArray(emp)){
     const out=PERSOS.filter(p=>p.travail===bid&&!emp.includes(p.id)).map(p=>p.id);
@@ -636,10 +641,10 @@ const citFields=p=>[
   {k:'age',label:'Âge',type:'number',value:p.age},
   {k:'couleur',label:'Couleur',type:'color',value:p.couleur||COULEURS[Math.floor(Math.random()*COULEURS.length)]},
   {k:'img',label:'Image du personnage (lien PNG, facultatif)',type:'url',value:p.img,ph:'https://…'},
-  {k:'argent',label:'Argent (pièces)',type:'number',req:true,value:p.argent??0},
+  {k:'argent',label:'Tirelire (pièces)',type:'number',req:true,value:p.argent??(PAYS.tirelire_depart??10000)},
   {k:'travail',label:'Travail',type:'select',options:[['','Sans emploi'],...LIEUX.filter(l=>l.type!=='lieu'&&l.type!=='maison').map(l=>[l.id,l.nom])],value:p.travail||''},
   {k:'description',label:'Description',type:'textarea',value:p.description}];
-const prixField=b=>b.id?[]:[{k:'prix',label:'Prix (payé avec l’argent du pays)',type:'number',req:true,value:0}];
+const prixField=b=>b.id?[]:[{k:'prix',label:'Prix (payé par le propriétaire, ou par le pays si c’est l’État)',type:'number',req:true,value:0}];
 const maisonFields=b=>[
   {k:'nom',label:'Nom',req:true,value:b.nom||'Maison'},
   {k:'habitants',label:'Nombre d’habitants',type:'number',req:true,value:b.habitants??0},
@@ -656,7 +661,7 @@ const batFields=b=>[
   {k:'proprietaire',label:'Propriétaire',type:'select',options:[['','L’État (personne)'],...PERSOS.map(p=>[p.id,p.nom])],value:b.proprietaire||''},
   {k:'_emp',label:'Employés',type:'multi',options:PERSOS.map(p=>{const j=LIEUX.find(l=>l.id===p.travail&&l.id!==b.id);return [p.id,p.nom+(j?` (travaille à ${j.nom})`:'')];}),value:b.id?PERSOS.filter(p=>p.travail===b.id).map(p=>p.id):[]},
   {k:'salaire',label:'Salaire par employé (pièces / jour)',type:'number',req:true,value:b.salaire??0},
-  {k:'revenu',label:'Rapporte au pays (pièces / jour)',type:'number',req:true,value:b.revenu??0},
+  {k:'revenu',label:'Rapporte (pièces / jour) : au pays si c’est l’État, sinon au propriétaire',type:'number',req:true,value:b.revenu??0},
   {k:'description',label:'Description',type:'textarea',value:b.description}];
 const fieldsFor=b=>b.type==='maison'?maisonFields(b):b.type==='lieu'?lieuFields(b):batFields(b);
 
@@ -670,13 +675,14 @@ document.getElementById('aPays').onclick=()=>ask({title:'Notre pays',fields:[
   {k:'nom',label:'Nom du pays',req:true,value:PAYS.nom},
   {k:'jour',label:'Jour',type:'number',req:true,value:PAYS.jour},
   {k:'sous_titre',label:'Sous-titre',value:PAYS.sous_titre},
-  {k:'argent',label:'Argent (pièces)',type:'number',req:true,value:PAYS.argent}],
+  {k:'argent',label:'Argent du pays (pièces)',type:'number',req:true,value:PAYS.argent},
+  {k:'tirelire_depart',label:'Tirelire de départ des nouveaux citoyens',type:'number',req:true,value:PAYS.tirelire_depart??10000}],
   onOk:v=>save(sb.from('pays').update(v).eq('id',1))});
 document.getElementById('aJour').onclick=()=>{
-  const rev=LIEUX.reduce((s,l)=>s+Number(l.revenu||0),0);
-  const sal=PERSOS.reduce((s,p)=>{const b=LIEUX.find(l=>l.id===p.travail);return s+(b?Number(b.salaire||0):0);},0);
+  const rev=LIEUX.filter(l=>!l.proprietaire).reduce((s,l)=>s+Number(l.revenu||0),0);
+  const sal=PERSOS.reduce((s,p)=>{const b=LIEUX.find(l=>l.id===p.travail);return s+(b&&!b.proprietaire?Number(b.salaire||0):0);},0);
   ask({title:'Passer au jour '+(Number(PAYS.jour)+1)+' ?',ok:'Jour suivant',
-    msg:`Revenus des bâtiments : +${num(rev)} pièces. Salaires payés aux employés : −${num(sal)} pièces. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal)} pièces.`,
+    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal)} pièces. Les bâtiments privés : le propriétaire touche les revenus et paie ses employés.`,
     onOk:async()=>{const {error}=await sb.rpc('passer_jour');if(error)return errMsg(error);await load();return null;}});
 };
 
