@@ -333,6 +333,9 @@ const TYPES={
   mairie:{n:"Mairie",e:"🏛️"},
   palais:{n:"Palais présidentiel",e:"🏰"},
   boutique:{n:"Boutique",e:"🏪"},
+  boulangerie:{n:"Boulangerie",e:"🥖"},
+  epicerie:{n:"Épicerie",e:"🛒"},
+  restaurant:{n:"Restaurant",e:"🍽️"},
   ecole:{n:"École",e:"🏫"},
   hopital:{n:"Hôpital",e:"🏥"},
   banque:{n:"Banque",e:"🏦"},
@@ -355,7 +358,12 @@ const REL_MULT={"Allié":1.2,"Neutre":1,"Tendu":0.6,"En guerre":0};
 const marche=()=>VOISINS.reduce((s,v)=>s+(REL_MULT[v.relation]??1),0)/VOISINS.length;
 const bonusPort=()=>LIEUX.some(l=>l.type==='port')?1.2:1;
 const exportBat=b=>{const p=PRODUITS[b.type];if(!p)return 0;const n=PERSOS.filter(c=>c.travail===b.id).length;return Math.floor(n*p.valeur*marche()*bonusPort());};
-const revenuBat=b=>Number(b.revenu||0)+exportBat(b);
+// commerces locaux : chaque employé sert N clients, l'argent des dépenses de vie va aux commerces
+const COMMERCES=['boutique','boulangerie','epicerie','restaurant'];
+const depensesTotal=()=>PERSOS.length*Number(PAYS.depenses_vie||0);
+const capaciteCommerces=()=>LIEUX.filter(l=>COMMERCES.includes(l.type)).reduce((s,l)=>s+PERSOS.filter(c=>c.travail===l.id).length*Number(PAYS.clients_par_employe??10)*Number(PAYS.depenses_vie||0),0);
+const localBat=b=>{if(!COMMERCES.includes(b.type))return 0;const cap=capaciteCommerces();if(!cap)return 0;const n=PERSOS.filter(c=>c.travail===b.id).length;return Math.floor(n*Number(PAYS.clients_par_employe??10)*Number(PAYS.depenses_vie||0)*Math.min(1,depensesTotal()/cap));};
+const revenuBat=b=>Number(b.revenu||0)+exportBat(b)+localBat(b);
 const ROLES=["Citoyen","Député","Président","Ministre","Juge","Policier","Soldat","Maître du jeu"];
 const MJ="Maître du jeu";
 const num=n=>Number(n||0).toLocaleString("fr-FR");
@@ -477,6 +485,7 @@ function show(k,id){
         +`<dt>Employés</dt><dd>${emps.length?emps.map(p=>esc(p.nom)).join(', '):'Aucun'}</dd>`
         +`<dt>Salaire</dt><dd>${num(it.salaire)} pièces / semaine / employé</dd>`
         +(PRODUITS[it.type]?`<dt>Produit</dt><dd>${esc(PRODUITS[it.type].produit)} (${num(PRODUITS[it.type].valeur)} / employé / semaine)</dd><dt>Ventes à l’étranger</dt><dd>${num(exportBat(it))} pièces / semaine</dd>`:'')
+        +(COMMERCES.includes(it.type)?`<dt>Ventes aux habitants</dt><dd>${num(localBat(it))} pièces / semaine (${num(PERSOS.filter(c=>c.travail===it.id).length*Number(PAYS.clients_par_employe??10))} clients max)</dd>`:'')
         +(Number(it.revenu)?`<dt>Revenu fixe</dt><dd>${num(it.revenu)} pièces / semaine</dd>`:'');
     }
     if(it.type!=='lieu'&&Number(it.prix))d+=`<dt>Prix</dt><dd>${num(it.prix)} pièces</dd>`;
@@ -675,7 +684,7 @@ const batFields=b=>[
   {k:'proprietaire',label:'Propriétaire',type:'select',options:[['','L’État (personne)'],...PERSOS.map(p=>[p.id,p.nom])],value:b.proprietaire||''},
   {k:'_emp',label:'Employés',type:'multi',options:PERSOS.map(p=>{const j=LIEUX.find(l=>l.id===p.travail&&l.id!==b.id);return [p.id,p.nom+(j?` (travaille à ${j.nom})`:'')];}),value:b.id?PERSOS.filter(p=>p.travail===b.id).map(p=>p.id):[]},
   {k:'salaire',label:'Salaire par employé (pièces / semaine, ~500 = salaire moyen)',type:'number',req:true,value:b.salaire??500},
-  {k:'revenu',label:'Revenu fixe en plus (pièces / semaine), laisse 0 : les fermes, pêcheries, scieries, carrières, hôtels et usines gagnent déjà avec leurs ventes à l’étranger',type:'number',req:true,value:b.revenu??0},
+  {k:'revenu',label:'Revenu fixe en plus (pièces / semaine), laisse 0 : les fermes, pêcheries, scieries, carrières, hôtels et usines gagnent avec leurs ventes à l’étranger, les boulangeries, épiceries, restaurants et boutiques avec les dépenses des habitants',type:'number',req:true,value:b.revenu??0},
   {k:'description',label:'Description',type:'textarea',value:b.description}];
 const fieldsFor=b=>b.type==='maison'?maisonFields(b):b.type==='lieu'?lieuFields(b):batFields(b);
 
@@ -691,7 +700,8 @@ document.getElementById('aPays').onclick=()=>ask({title:'Notre pays',fields:[
   {k:'sous_titre',label:'Sous-titre',value:PAYS.sous_titre},
   {k:'argent',label:'Argent du pays (pièces)',type:'number',req:true,value:PAYS.argent},
   {k:'tirelire_depart',label:'Tirelire de départ des nouveaux citoyens',type:'number',req:true,value:PAYS.tirelire_depart??10000},
-  {k:'depenses_vie',label:'Dépenses de vie par citoyen (pièces / semaine)',type:'number',req:true,value:PAYS.depenses_vie??200}],
+  {k:'depenses_vie',label:'Dépenses de vie par citoyen (pièces / semaine)',type:'number',req:true,value:PAYS.depenses_vie??200},
+  {k:'clients_par_employe',label:'Clients servis par employé de commerce',type:'number',req:true,value:PAYS.clients_par_employe??10}],
   onOk:v=>save(sb.from('pays').update(v).eq('id',1))});
 document.getElementById('aProd').onclick=()=>{
   const L=Object.values(PRODUITS).sort((a,b)=>a.valeur-b.valeur);
@@ -705,7 +715,7 @@ document.getElementById('aJour').onclick=()=>{
   const sal=PERSOS.reduce((s,p)=>{const b=LIEUX.find(l=>l.id===p.travail);return s+(b&&!b.proprietaire?Number(b.salaire||0):0);},0);
   const dep=Number(PAYS.depenses_vie||0),chom=PERSOS.filter(p=>!p.travail).length;
   ask({title:'Passer au jour '+(Number(PAYS.jour)+1)+' ? (1 jour = 1 semaine)',ok:'Jour suivant',
-    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal)} pièces. Ventes à l’étranger (tout le pays) : ${num(expo)} pièces (marché ×${marche().toFixed(2)}${bonusPort()>1?', port +20 %':', pas de port'}). Bâtiments privés : le propriétaire touche les revenus et paie ses employés. Chaque citoyen paie ${num(dep)} pièces de dépenses de vie (${num(dep*PERSOS.length)} au total).${chom?` ⚠️ ${chom} citoyen${chom>1?'s':''} sans emploi.`:''}`,
+    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal)} pièces. Ventes à l’étranger (tout le pays) : ${num(expo)} pièces (marché ×${marche().toFixed(2)}${bonusPort()>1?', port +20 %':', pas de port'}). Bâtiments privés : le propriétaire touche les revenus et paie ses employés. Chaque citoyen paie ${num(dep)} pièces de dépenses de vie (${num(dep*PERSOS.length)} au total) : ${num(LIEUX.reduce((s,l)=>s+localBat(l),0))} vont aux commerces du pays, ${num(dep*PERSOS.length-LIEUX.reduce((s,l)=>s+localBat(l),0))} partent à l’étranger.${chom?` ⚠️ ${chom} citoyen${chom>1?'s':''} sans emploi.`:''}`,
     onOk:async()=>{const {error}=await sb.rpc('passer_jour');if(error)return errMsg(error);await load();return null;}});
 };
 
