@@ -117,7 +117,7 @@ dialog label.chk input{width:20px;height:20px;flex:none}dialog label.chk span{di
 <button class="tabbtn" id="openList">Liste</button>
 <div class="hint" id="hint">Zoome pour voir les citoyens</div>
 <div class="note" id="note" role="status"></div>
-<div class="abar" id="abar"><b>Mode admin</b><button id="aCit">＋ Citoyen</button><button id="aMaison">＋ Maison</button><button id="aBat">＋ Bâtiment</button><button id="aPays">Pays</button><button id="aJour">Jour +1</button><button id="aOut">Se déconnecter</button></div>
+<div class="abar" id="abar"><b>Mode admin</b><button id="aCit">＋ Citoyen</button><button id="aMaison">＋ Maison</button><button id="aBat">＋ Bâtiment</button><button id="aPays">Pays</button><button id="aProd">Produits</button><button id="aJour">Jour +1</button><button id="aOut">Se déconnecter</button></div>
 <div class="place" id="place" hidden><span></span><button>Annuler</button></div>
 <dialog id="dlg"><form id="dlgF"><h3 id="dlgT"></h3><div id="dlgB"></div><p class="err" id="dlgE" role="alert"></p><div class="acts"><button type="button" id="dlgX">Annuler</button><button type="submit" class="pri" id="dlgOk">Enregistrer</button></div></form></dialog>
 
@@ -338,6 +338,10 @@ const TYPES={
   banque:{n:"Banque",e:"🏦"},
   port:{n:"Port",e:"⚓"},
   ferme:{n:"Ferme",e:"🌾"},
+  peche:{n:"Pêcherie",e:"🎣"},
+  scierie:{n:"Scierie",e:"🪵"},
+  carriere:{n:"Carrière",e:"🪨"},
+  hotel:{n:"Hôtel",e:"🏨"},
   usine:{n:"Usine",e:"🏭"},
   caserne:{n:"Caserne",e:"🪖"},
   police:{n:"Commissariat",e:"🚓"},
@@ -345,6 +349,13 @@ const TYPES={
   batiment:{n:"Bâtiment",e:"🏢"}
 };
 const typ=t=>TYPES[t]||TYPES.batiment;
+// ventes à l'étranger
+let PRODUITS={};
+const REL_MULT={"Allié":1.2,"Neutre":1,"Tendu":0.6,"En guerre":0};
+const marche=()=>VOISINS.reduce((s,v)=>s+(REL_MULT[v.relation]??1),0)/VOISINS.length;
+const bonusPort=()=>LIEUX.some(l=>l.type==='port')?1.2:1;
+const exportBat=b=>{const p=PRODUITS[b.type];if(!p)return 0;const n=PERSOS.filter(c=>c.travail===b.id).length;return Math.floor(n*p.valeur*marche()*bonusPort());};
+const revenuBat=b=>Number(b.revenu||0)+exportBat(b);
 const ROLES=["Citoyen","Député","Président","Ministre","Juge","Policier","Soldat","Maître du jeu"];
 const MJ="Maître du jeu";
 const num=n=>Number(n||0).toLocaleString("fr-FR");
@@ -465,7 +476,8 @@ function show(k,id){
       d+=`<dt>Propriétaire</dt><dd>${own?esc(own.nom):'L’État'}</dd>`
         +`<dt>Employés</dt><dd>${emps.length?emps.map(p=>esc(p.nom)).join(', '):'Aucun'}</dd>`
         +`<dt>Salaire</dt><dd>${num(it.salaire)} pièces / semaine / employé</dd>`
-        +`<dt>Rapporte</dt><dd>${num(it.revenu)} pièces / semaine</dd>`;
+        +(PRODUITS[it.type]?`<dt>Produit</dt><dd>${esc(PRODUITS[it.type].produit)} (${num(PRODUITS[it.type].valeur)} / employé / semaine)</dd><dt>Ventes à l’étranger</dt><dd>${num(exportBat(it))} pièces / semaine</dd>`:'')
+        +(Number(it.revenu)?`<dt>Revenu fixe</dt><dd>${num(it.revenu)} pièces / semaine</dd>`:'');
     }
     if(it.type!=='lieu'&&Number(it.prix))d+=`<dt>Prix</dt><dd>${num(it.prix)} pièces</dd>`;
     dl.innerHTML=d;
@@ -518,12 +530,14 @@ async function load(){
   if(!sb){setNote('Impossible de charger la carte. Recharge la page.');return;}
   if(loading)return;loading=true;
   try{
-    const [p,c,b,r]=await Promise.all([
+    const [p,c,b,r,pr]=await Promise.all([
       sb.from('pays').select('*').eq('id',1).maybeSingle(),
       sb.from('citoyens').select('*').order('cree_le'),
       sb.from('batiments').select('*').order('cree_le'),
-      sb.from('relations').select('*')]);
+      sb.from('relations').select('*'),
+      sb.from('produits').select('*')]);
     const err=p.error||c.error||b.error||r.error;
+    if(!pr.error)PRODUITS=Object.fromEntries(pr.data.map(x=>[x.type,x]));
     if(err){setNote('Connexion à la base impossible. Réessaie plus tard.');return;}
     if(p.data)Object.assign(PAYS,p.data);
     PERSOS=c.data;LIEUX=b.data;
@@ -661,7 +675,7 @@ const batFields=b=>[
   {k:'proprietaire',label:'Propriétaire',type:'select',options:[['','L’État (personne)'],...PERSOS.map(p=>[p.id,p.nom])],value:b.proprietaire||''},
   {k:'_emp',label:'Employés',type:'multi',options:PERSOS.map(p=>{const j=LIEUX.find(l=>l.id===p.travail&&l.id!==b.id);return [p.id,p.nom+(j?` (travaille à ${j.nom})`:'')];}),value:b.id?PERSOS.filter(p=>p.travail===b.id).map(p=>p.id):[]},
   {k:'salaire',label:'Salaire par employé (pièces / semaine, ~500 = salaire moyen)',type:'number',req:true,value:b.salaire??500},
-  {k:'revenu',label:'Rapporte (pièces / semaine) : au pays si c’est l’État, sinon au propriétaire',type:'number',req:true,value:b.revenu??0},
+  {k:'revenu',label:'Revenu fixe en plus (pièces / semaine), laisse 0 : les fermes, pêcheries, scieries, carrières, hôtels et usines gagnent déjà avec leurs ventes à l’étranger',type:'number',req:true,value:b.revenu??0},
   {k:'description',label:'Description',type:'textarea',value:b.description}];
 const fieldsFor=b=>b.type==='maison'?maisonFields(b):b.type==='lieu'?lieuFields(b):batFields(b);
 
@@ -679,12 +693,19 @@ document.getElementById('aPays').onclick=()=>ask({title:'Notre pays',fields:[
   {k:'tirelire_depart',label:'Tirelire de départ des nouveaux citoyens',type:'number',req:true,value:PAYS.tirelire_depart??10000},
   {k:'depenses_vie',label:'Dépenses de vie par citoyen (pièces / semaine)',type:'number',req:true,value:PAYS.depenses_vie??200}],
   onOk:v=>save(sb.from('pays').update(v).eq('id',1))});
+document.getElementById('aProd').onclick=()=>{
+  const L=Object.values(PRODUITS).sort((a,b)=>a.valeur-b.valeur);
+  ask({title:'Prix des produits vendus à l’étranger',msg:`Pièces gagnées par employé et par semaine. Marché actuel ×${marche().toFixed(2)} (relations avec les voisins)${bonusPort()>1?', port +20 %':', pas encore de port (+20 % quand il y en a un)'}.`,
+    fields:L.map(p=>({k:p.type,label:`${typ(p.type).e} ${typ(p.type).n} : ${p.produit}`,type:'number',req:true,value:p.valeur})),
+    onOk:async v=>{for(const p of L){if(Number(v[p.type])!==Number(p.valeur)){const {error}=await sb.from('produits').update({valeur:v[p.type]}).eq('type',p.type);if(error)return errMsg(error);}}await load();return null;}});
+};
 document.getElementById('aJour').onclick=()=>{
-  const rev=LIEUX.filter(l=>!l.proprietaire).reduce((s,l)=>s+Number(l.revenu||0),0);
+  const rev=LIEUX.filter(l=>!l.proprietaire).reduce((s,l)=>s+revenuBat(l),0);
+  const expo=LIEUX.reduce((s,l)=>s+exportBat(l),0);
   const sal=PERSOS.reduce((s,p)=>{const b=LIEUX.find(l=>l.id===p.travail);return s+(b&&!b.proprietaire?Number(b.salaire||0):0);},0);
   const dep=Number(PAYS.depenses_vie||0),chom=PERSOS.filter(p=>!p.travail).length;
   ask({title:'Passer au jour '+(Number(PAYS.jour)+1)+' ? (1 jour = 1 semaine)',ok:'Jour suivant',
-    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal)} pièces. Bâtiments privés : le propriétaire touche les revenus et paie ses employés. Chaque citoyen paie ${num(dep)} pièces de dépenses de vie (${num(dep*PERSOS.length)} au total).${chom?` ⚠️ ${chom} citoyen${chom>1?'s':''} sans emploi.`:''}`,
+    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal)} pièces. Ventes à l’étranger (tout le pays) : ${num(expo)} pièces (marché ×${marche().toFixed(2)}${bonusPort()>1?', port +20 %':', pas de port'}). Bâtiments privés : le propriétaire touche les revenus et paie ses employés. Chaque citoyen paie ${num(dep)} pièces de dépenses de vie (${num(dep*PERSOS.length)} au total).${chom?` ⚠️ ${chom} citoyen${chom>1?'s':''} sans emploi.`:''}`,
     onOk:async()=>{const {error}=await sb.rpc('passer_jour');if(error)return errMsg(error);await load();return null;}});
 };
 
