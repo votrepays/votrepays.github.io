@@ -349,6 +349,7 @@ const TYPES={
   caserne:{n:"Caserne",e:"🪖"},
   police:{n:"Commissariat",e:"🚓"},
   monument:{n:"Monument",e:"🗿"},
+  depot:{n:"Dépôt",e:"📦"},
   batiment:{n:"Bâtiment",e:"🏢"}
 };
 const typ=t=>TYPES[t]||TYPES.batiment;
@@ -357,13 +358,23 @@ let PRODUITS={};
 const REL_MULT={"Allié":1.2,"Neutre":1,"Tendu":0.6,"En guerre":0};
 const marche=()=>VOISINS.reduce((s,v)=>s+(REL_MULT[v.relation]??1),0)/VOISINS.length;
 const bonusPort=()=>LIEUX.some(l=>l.type==='port')?1.2:1;
-const exportBat=b=>{const p=PRODUITS[b.type];if(!p)return 0;const n=PERSOS.filter(c=>c.travail===b.id).length;return Math.floor(n*p.valeur*marche()*bonusPort());};
+const brutBat=b=>{const p=PRODUITS[b.type];if(!p)return 0;const n=PERSOS.filter(c=>c.travail===b.id).length;return Math.floor(n*p.valeur*marche()*bonusPort());};
+// transport : dépôt obligatoire ; nos livreurs (employés des dépôts) ou des livreurs étrangers
+const DEPOTS=()=>LIEUX.filter(l=>l.type==='depot');
+const nbLivreurs=d=>PERSOS.filter(c=>c.travail===d.id).length;
+const capTransport=()=>DEPOTS().reduce((s,d)=>s+nbLivreurs(d),0)*Number(PAYS.capacite_livreur??5000);
+const brutTotal=()=>LIEUX.reduce((s,l)=>s+brutBat(l),0);
+const partNationale=()=>{const g=brutTotal();return g?Math.min(1,capTransport()/g):0;};
+const tNat=()=>Number(PAYS.transport_national??10)/100,tEtr=()=>Number(PAYS.transport_etranger??25)/100;
+const exportBat=b=>{if(!DEPOTS().length)return 0;const s=partNationale();return Math.floor(brutBat(b)*(1-(s*tNat()+(1-s)*tEtr())));};
+const transportBat=d=>{if(d.type!=='depot')return 0;const cap=capTransport();if(!cap)return 0;return Math.floor(brutTotal()*partNationale()*tNat()*nbLivreurs(d)*Number(PAYS.capacite_livreur??5000)/cap);};
+const fraisEtranger=()=>DEPOTS().length?Math.floor(brutTotal()*(1-partNationale())*tEtr()):0;
 // commerces locaux : chaque employé sert N clients, l'argent des dépenses de vie va aux commerces
 const COMMERCES=['boutique','boulangerie','epicerie','restaurant'];
 const depensesTotal=()=>PERSOS.length*Number(PAYS.depenses_vie||0);
 const capaciteCommerces=()=>LIEUX.filter(l=>COMMERCES.includes(l.type)).reduce((s,l)=>s+PERSOS.filter(c=>c.travail===l.id).length*Number(PAYS.clients_par_employe??10)*Number(PAYS.depenses_vie||0),0);
 const localBat=b=>{if(!COMMERCES.includes(b.type))return 0;const cap=capaciteCommerces();if(!cap)return 0;const n=PERSOS.filter(c=>c.travail===b.id).length;return Math.floor(n*Number(PAYS.clients_par_employe??10)*Number(PAYS.depenses_vie||0)*Math.min(1,depensesTotal()/cap));};
-const revenuBat=b=>Number(b.revenu||0)+exportBat(b)+localBat(b);
+const revenuBat=b=>Number(b.revenu||0)+exportBat(b)+localBat(b)+transportBat(b);
 const ROLES=["Citoyen","Député","Président","Ministre","Juge","Policier","Soldat","Maître du jeu"];
 const MJ="Maître du jeu";
 const num=n=>Number(n||0).toLocaleString("fr-FR");
@@ -485,8 +496,9 @@ function show(k,id){
       d+=`<dt>Propriétaire</dt><dd>${own?esc(own.nom):'L’État'}</dd>`
         +`<dt>Employés</dt><dd>${emps.length?emps.map(p=>esc(p.nom)).join(', '):'Aucun'}</dd>`
         +`<dt>Salaire</dt><dd>${num(it.salaire)} pièces / semaine / employé</dd>`
-        +(PRODUITS[it.type]?`<dt>Produit</dt><dd>${esc(PRODUITS[it.type].produit)} (${num(PRODUITS[it.type].valeur)} / employé / semaine)</dd><dt>Ventes à l’étranger</dt><dd>${num(exportBat(it))} pièces / semaine</dd>`:'')
+        +(PRODUITS[it.type]?`<dt>Produit</dt><dd>${esc(PRODUITS[it.type].produit)} (${num(PRODUITS[it.type].valeur)} / employé / semaine)</dd><dt>Ventes à l’étranger</dt><dd>${DEPOTS().length?`${num(exportBat(it))} pièces / semaine (après transport, ${num(brutBat(it))} avant)`:'⚠️ impossible : il faut un dépôt 📦'}</dd>`:'')
         +(COMMERCES.includes(it.type)?`<dt>Ventes aux habitants</dt><dd>${num(localBat(it))} pièces / semaine (${num(PERSOS.filter(c=>c.travail===it.id).length*Number(PAYS.clients_par_employe??10))} clients max)</dd>`:'')
+        +(it.type==='depot'?`<dt>Livreurs</dt><dd>${nbLivreurs(it)} (transportent jusqu’à ${num(nbLivreurs(it)*Number(PAYS.capacite_livreur??5000))} pièces de marchandise / semaine)</dd><dt>Frais de transport touchés</dt><dd>${num(transportBat(it))} pièces / semaine</dd>`:'')
         +(it.type==='banque'?(()=>{const L=PRETS.filter(x=>x.banque===it.id);return `<dt>Prêts en cours</dt><dd>${L.length} (${num(L.reduce((s,x)=>s+Number(x.restant),0))} pièces à récupérer, ${num(L.reduce((s,x)=>s+Math.min(Number(x.restant),Number(x.mensualite)),0))} / semaine)</dd>`;})():'')
         +(Number(it.revenu)?`<dt>Revenu fixe</dt><dd>${num(it.revenu)} pièces / semaine</dd>`:'');
     }
@@ -709,7 +721,10 @@ document.getElementById('aPays').onclick=()=>ask({title:'Notre pays',fields:[
   {k:'impot_salaires',label:'Impôt sur les salaires (%) : pris sur chaque salaire',type:'number',req:true,value:PAYS.impot_salaires??0},
   {k:'tva',label:'TVA (%) : prise sur les ventes des commerces privés aux habitants',type:'number',req:true,value:PAYS.tva??0},
   {k:'impot_benefices',label:'Impôt sur les bénéfices (%) : pris sur le bénéfice des entreprises privées',type:'number',req:true,value:PAYS.impot_benefices??0},
-  {k:'taux_pret',label:'Taux d’intérêt conseillé pour les prêts (%)',type:'number',req:true,value:PAYS.taux_pret??5}],
+  {k:'taux_pret',label:'Taux d’intérêt conseillé pour les prêts (%)',type:'number',req:true,value:PAYS.taux_pret??5},
+  {k:'capacite_livreur',label:'Marchandise transportée par livreur (pièces / semaine)',type:'number',req:true,value:PAYS.capacite_livreur??5000},
+  {k:'transport_national',label:'Frais de transport par nos dépôts (%)',type:'number',req:true,value:PAYS.transport_national??10},
+  {k:'transport_etranger',label:'Frais de transport par des livreurs étrangers (%)',type:'number',req:true,value:PAYS.transport_etranger??25}],
   onOk:v=>save(sb.from('pays').update(v).eq('id',1))});
 document.getElementById('aProd').onclick=()=>{
   const L=Object.values(PRODUITS).sort((a,b)=>a.valeur-b.valeur);
@@ -725,13 +740,13 @@ document.getElementById('aJour').onclick=()=>{
   const tS=Number(PAYS.impot_salaires||0)/100,tT=Number(PAYS.tva||0)/100,tB=Number(PAYS.impot_benefices||0)/100;
   const iSal=Math.floor(PERSOS.reduce((s,p)=>{const b=LIEUX.find(l=>l.id===p.travail);return s+(b?Number(b.salaire||0):0);},0)*tS);
   const iTva=Math.floor(LIEUX.filter(l=>l.proprietaire).reduce((s,l)=>s+localBat(l),0)*tT);
-  const own={};LIEUX.filter(l=>l.proprietaire).forEach(l=>{const o=own[l.proprietaire]||(own[l.proprietaire]={rv:0,sv:0});o.rv+=Number(l.revenu||0)+exportBat(l)+localBat(l)*(1-tT);o.sv+=PERSOS.filter(c=>c.travail===l.id).length*Number(l.salaire||0);});
+  const own={};LIEUX.filter(l=>l.proprietaire).forEach(l=>{const o=own[l.proprietaire]||(own[l.proprietaire]={rv:0,sv:0});o.rv+=Number(l.revenu||0)+exportBat(l)+transportBat(l)+localBat(l)*(1-tT);o.sv+=PERSOS.filter(c=>c.travail===l.id).length*Number(l.salaire||0);});
   const iBen=Object.values(own).reduce((s,o)=>s+Math.floor(Math.max(0,o.rv-o.sv)*tB),0);
   const imp=iSal+iTva+iBen;
   const rembAll=PRETS.reduce((s,x)=>s+Math.min(Number(x.restant),Number(x.mensualite)),0);
   const rembPays=PRETS.filter(x=>{const b=LIEUX.find(l=>l.id===x.banque);return b&&!b.proprietaire;}).reduce((s,x)=>s+Math.min(Number(x.restant),Number(x.mensualite)),0);
   ask({title:'Passer au jour '+(Number(PAYS.jour)+1)+' ? (1 jour = 1 semaine)',ok:'Jour suivant',
-    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Impôts : +${num(imp)} (salaires ${num(PAYS.impot_salaires||0)} %, TVA ${num(PAYS.tva||0)} %, bénéfices ${num(PAYS.impot_benefices||0)} %). Remboursements de prêts : ${num(rembAll)} pièces${rembPays?` (dont ${num(rembPays)} pour la banque de l’État)`:''}. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal+imp+rembPays)} pièces. Ventes à l’étranger (tout le pays) : ${num(expo)} pièces (marché ×${marche().toFixed(2)}${bonusPort()>1?', port +20 %':', pas de port'}). Bâtiments privés : le propriétaire touche les revenus et paie ses employés. Chaque citoyen paie ${num(dep)} pièces de dépenses de vie (${num(dep*PERSOS.length)} au total) : ${num(LIEUX.reduce((s,l)=>s+localBat(l),0))} vont aux commerces du pays, ${num(dep*PERSOS.length-LIEUX.reduce((s,l)=>s+localBat(l),0))} partent à l’étranger.${chom?` ⚠️ ${chom} citoyen${chom>1?'s':''} sans emploi.`:''}`,
+    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Impôts : +${num(imp)} (salaires ${num(PAYS.impot_salaires||0)} %, TVA ${num(PAYS.tva||0)} %, bénéfices ${num(PAYS.impot_benefices||0)} %). Remboursements de prêts : ${num(rembAll)} pièces${rembPays?` (dont ${num(rembPays)} pour la banque de l’État)`:''}. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal+imp+rembPays)} pièces. Ventes à l’étranger (tout le pays) : ${DEPOTS().length?`${num(expo)} pièces après transport (marché ×${marche().toFixed(2)}${bonusPort()>1?', port +20 %':', pas de port'} ; ${Math.round(partNationale()*100)} % transporté par nos livreurs${fraisEtranger()?`, ${num(fraisEtranger())} pièces payées à des livreurs étrangers`:''})`:'⚠️ aucune : il faut un dépôt 📦 pour vendre à l’étranger'}. Bâtiments privés : le propriétaire touche les revenus et paie ses employés. Chaque citoyen paie ${num(dep)} pièces de dépenses de vie (${num(dep*PERSOS.length)} au total) : ${num(LIEUX.reduce((s,l)=>s+localBat(l),0))} vont aux commerces du pays, ${num(dep*PERSOS.length-LIEUX.reduce((s,l)=>s+localBat(l),0))} partent à l’étranger.${chom?` ⚠️ ${chom} citoyen${chom>1?'s':''} sans emploi.`:''}`,
     onOk:async()=>{const {error}=await sb.rpc('passer_jour');if(error)return errMsg(error);await load();return null;}});
 };
 
