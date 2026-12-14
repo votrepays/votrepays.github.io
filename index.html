@@ -188,7 +188,7 @@ const VOISINS=[
 for(const v of VOISINS){v.relation="Neutre";}
 
 // Lieux, bâtiments, citoyens : chargés depuis la base (Supabase)
-let LIEUX=[],PERSOS=[];
+let LIEUX=[],PERSOS=[],PRETS=[];
 let s0=42;const rnd=()=>(s0=(s0*16807)%2147483647)/2147483647;
 
 // ================= OUTILS =================
@@ -472,7 +472,8 @@ function show(k,id){
     document.getElementById('cKind').textContent=roleTxt(it.role);
     const job=LIEUX.find(l=>l.id===it.travail);
     dl.innerHTML=(it.metier?`<dt>Métier</dt><dd>${esc(it.metier)}</dd>`:'')+(it.age?`<dt>Âge</dt><dd>${esc(it.age)} ans</dd>`:'')
-      +`<dt>Travail</dt><dd>${job?esc(job.nom):'Sans emploi'}</dd><dt>Tirelire</dt><dd${Number(it.argent)<0?' class="neg"':''}>${num(it.argent)} pièces${Number(it.argent)<0?' (dette)':''}</dd>`;
+      +`<dt>Travail</dt><dd>${job?esc(job.nom):'Sans emploi'}</dd><dt>Tirelire</dt><dd${Number(it.argent)<0?' class="neg"':''}>${num(it.argent)} pièces${Number(it.argent)<0?' (dette)':''}</dd>`
+      +PRETS.filter(x=>x.citoyen===it.id).map(x=>`<dt>Prêt</dt><dd>reste ${num(x.restant)} pièces à rembourser (${num(x.mensualite)} / semaine)</dd>`).join('');
   }else if(k==='l'){
     const t=typ(it.type);
     ico.style.background=it.type==='lieu'?'var(--acc)':'#fff';ico.textContent=it.type==='lieu'?'●':t.e;
@@ -486,6 +487,7 @@ function show(k,id){
         +`<dt>Salaire</dt><dd>${num(it.salaire)} pièces / semaine / employé</dd>`
         +(PRODUITS[it.type]?`<dt>Produit</dt><dd>${esc(PRODUITS[it.type].produit)} (${num(PRODUITS[it.type].valeur)} / employé / semaine)</dd><dt>Ventes à l’étranger</dt><dd>${num(exportBat(it))} pièces / semaine</dd>`:'')
         +(COMMERCES.includes(it.type)?`<dt>Ventes aux habitants</dt><dd>${num(localBat(it))} pièces / semaine (${num(PERSOS.filter(c=>c.travail===it.id).length*Number(PAYS.clients_par_employe??10))} clients max)</dd>`:'')
+        +(it.type==='banque'?(()=>{const L=PRETS.filter(x=>x.banque===it.id);return `<dt>Prêts en cours</dt><dd>${L.length} (${num(L.reduce((s,x)=>s+Number(x.restant),0))} pièces à récupérer, ${num(L.reduce((s,x)=>s+Math.min(Number(x.restant),Number(x.mensualite)),0))} / semaine)</dd>`;})():'')
         +(Number(it.revenu)?`<dt>Revenu fixe</dt><dd>${num(it.revenu)} pièces / semaine</dd>`:'');
     }
     if(it.type!=='lieu'&&Number(it.prix))d+=`<dt>Prix</dt><dd>${num(it.prix)} pièces</dd>`;
@@ -499,7 +501,7 @@ function show(k,id){
   document.getElementById('cDesc').textContent=k==='v'?(it.voisin?'Un pays de plaines collé à notre frontière. On ne sait encore rien de lui.':'Un pays de plaines plus éloigné. On ne sait encore rien de lui.'):(it.description||'');
   cAct.innerHTML=!admin?'':k==='v'
     ?`<button data-a="rel">Changer la relation</button>`
-    :`<button data-a="edit">Modifier</button><button data-a="move">Déplacer</button><button data-a="del" class="danger">Supprimer</button>`;
+    :`<button data-a="edit">Modifier</button>${k==='p'?'<button data-a="pret">Prêt</button>':''}<button data-a="move">Déplacer</button><button data-a="del" class="danger">Supprimer</button>`;
   card.classList.add('on');
 }
 function closeCard(){cur=null;card.classList.remove('on');document.querySelectorAll('.ent.sel').forEach(n=>n.classList.remove('sel'));}
@@ -539,14 +541,16 @@ async function load(){
   if(!sb){setNote('Impossible de charger la carte. Recharge la page.');return;}
   if(loading)return;loading=true;
   try{
-    const [p,c,b,r,pr]=await Promise.all([
+    const [p,c,b,r,pr,pt]=await Promise.all([
       sb.from('pays').select('*').eq('id',1).maybeSingle(),
       sb.from('citoyens').select('*').order('cree_le'),
       sb.from('batiments').select('*').order('cree_le'),
       sb.from('relations').select('*'),
-      sb.from('produits').select('*')]);
+      sb.from('produits').select('*'),
+      sb.from('prets').select('*').order('cree_le')]);
     const err=p.error||c.error||b.error||r.error;
     if(!pr.error)PRODUITS=Object.fromEntries(pr.data.map(x=>[x.type,x]));
+    PRETS=pt.error?[]:pt.data;
     if(err){setNote('Connexion à la base impossible. Réessaie plus tard.');return;}
     if(p.data)Object.assign(PAYS,p.data);
     PERSOS=c.data;LIEUX=b.data;
@@ -704,7 +708,8 @@ document.getElementById('aPays').onclick=()=>ask({title:'Notre pays',fields:[
   {k:'clients_par_employe',label:'Clients servis par employé de commerce',type:'number',req:true,value:PAYS.clients_par_employe??10},
   {k:'impot_salaires',label:'Impôt sur les salaires (%) : pris sur chaque salaire',type:'number',req:true,value:PAYS.impot_salaires??0},
   {k:'tva',label:'TVA (%) : prise sur les ventes des commerces privés aux habitants',type:'number',req:true,value:PAYS.tva??0},
-  {k:'impot_benefices',label:'Impôt sur les bénéfices (%) : pris sur le bénéfice des entreprises privées',type:'number',req:true,value:PAYS.impot_benefices??0}],
+  {k:'impot_benefices',label:'Impôt sur les bénéfices (%) : pris sur le bénéfice des entreprises privées',type:'number',req:true,value:PAYS.impot_benefices??0},
+  {k:'taux_pret',label:'Taux d’intérêt conseillé pour les prêts (%)',type:'number',req:true,value:PAYS.taux_pret??5}],
   onOk:v=>save(sb.from('pays').update(v).eq('id',1))});
 document.getElementById('aProd').onclick=()=>{
   const L=Object.values(PRODUITS).sort((a,b)=>a.valeur-b.valeur);
@@ -723,8 +728,10 @@ document.getElementById('aJour').onclick=()=>{
   const own={};LIEUX.filter(l=>l.proprietaire).forEach(l=>{const o=own[l.proprietaire]||(own[l.proprietaire]={rv:0,sv:0});o.rv+=Number(l.revenu||0)+exportBat(l)+localBat(l)*(1-tT);o.sv+=PERSOS.filter(c=>c.travail===l.id).length*Number(l.salaire||0);});
   const iBen=Object.values(own).reduce((s,o)=>s+Math.floor(Math.max(0,o.rv-o.sv)*tB),0);
   const imp=iSal+iTva+iBen;
+  const rembAll=PRETS.reduce((s,x)=>s+Math.min(Number(x.restant),Number(x.mensualite)),0);
+  const rembPays=PRETS.filter(x=>{const b=LIEUX.find(l=>l.id===x.banque);return b&&!b.proprietaire;}).reduce((s,x)=>s+Math.min(Number(x.restant),Number(x.mensualite)),0);
   ask({title:'Passer au jour '+(Number(PAYS.jour)+1)+' ? (1 jour = 1 semaine)',ok:'Jour suivant',
-    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Impôts : +${num(imp)} (salaires ${num(PAYS.impot_salaires||0)} %, TVA ${num(PAYS.tva||0)} %, bénéfices ${num(PAYS.impot_benefices||0)} %). Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal+imp)} pièces. Ventes à l’étranger (tout le pays) : ${num(expo)} pièces (marché ×${marche().toFixed(2)}${bonusPort()>1?', port +20 %':', pas de port'}). Bâtiments privés : le propriétaire touche les revenus et paie ses employés. Chaque citoyen paie ${num(dep)} pièces de dépenses de vie (${num(dep*PERSOS.length)} au total) : ${num(LIEUX.reduce((s,l)=>s+localBat(l),0))} vont aux commerces du pays, ${num(dep*PERSOS.length-LIEUX.reduce((s,l)=>s+localBat(l),0))} partent à l’étranger.${chom?` ⚠️ ${chom} citoyen${chom>1?'s':''} sans emploi.`:''}`,
+    msg:`Pays (bâtiments de l’État) : +${num(rev)} de revenus, −${num(sal)} de salaires. Impôts : +${num(imp)} (salaires ${num(PAYS.impot_salaires||0)} %, TVA ${num(PAYS.tva||0)} %, bénéfices ${num(PAYS.impot_benefices||0)} %). Remboursements de prêts : ${num(rembAll)} pièces${rembPays?` (dont ${num(rembPays)} pour la banque de l’État)`:''}. Argent du pays après : ${num(Number(PAYS.argent||0)+rev-sal+imp+rembPays)} pièces. Ventes à l’étranger (tout le pays) : ${num(expo)} pièces (marché ×${marche().toFixed(2)}${bonusPort()>1?', port +20 %':', pas de port'}). Bâtiments privés : le propriétaire touche les revenus et paie ses employés. Chaque citoyen paie ${num(dep)} pièces de dépenses de vie (${num(dep*PERSOS.length)} au total) : ${num(LIEUX.reduce((s,l)=>s+localBat(l),0))} vont aux commerces du pays, ${num(dep*PERSOS.length-LIEUX.reduce((s,l)=>s+localBat(l),0))} partent à l’étranger.${chom?` ⚠️ ${chom} citoyen${chom>1?'s':''} sans emploi.`:''}`,
     onOk:async()=>{const {error}=await sb.rpc('passer_jour');if(error)return errMsg(error);await load();return null;}});
 };
 
@@ -736,6 +743,17 @@ cAct.addEventListener('click',e=>{
   if(b.dataset.a==='move'){card.classList.remove('on');startPlace('Clique sur la nouvelle place de '+it.nom,(x,y)=>save(sb.from(table).update({x,y}).eq('id',id)).then(err=>{if(err)setNote(err);}));}
   if(b.dataset.a==='del')ask({title:'Supprimer '+it.nom+' ?',msg:'C’est définitif.',ok:'Supprimer',danger:true,
     onOk:async()=>{const err=await save(sb.from(table).delete().eq('id',id));if(!err)closeCard();return err;}});
+  if(b.dataset.a==='pret'){
+    const banques=LIEUX.filter(l=>l.type==='banque');
+    if(!banques.length){ask({title:'Pas de banque',msg:'Il faut d’abord construire une banque (＋ Bâtiment, type Banque) pour pouvoir prêter de l’argent.',ok:'OK',onOk:async()=>null});return;}
+    ask({title:'Prêt pour '+it.nom,msg:`L’argent sort de la banque (tirelire du propriétaire, ou argent du pays si c’est la banque de l’État). ${it.nom} rembourse chaque semaine, intérêts compris ; sa tirelire peut passer en négatif s’il ne peut pas payer.`,ok:'Accorder le prêt',
+      fields:[{k:'banque',label:'Banque',type:'select',options:banques.map(l=>[l.id,l.nom+' ('+(l.proprietaire?(PERSOS.find(p=>p.id===l.proprietaire)||{}).nom||'privée':'État')+')']),value:banques[0].id},
+        {k:'montant',label:'Montant prêté (pièces)',type:'number',req:true,value:40000},
+        {k:'semaines',label:'Durée (semaines)',type:'number',req:true,value:20},
+        {k:'taux',label:'Intérêts (% sur tout le prêt)',type:'number',req:true,value:PAYS.taux_pret??5}],
+      onOk:async v=>{const {data,error}=await sb.rpc('accorder_pret',{p_citoyen:id,p_banque:v.banque,p_montant:v.montant,p_semaines:v.semaines,p_taux:v.taux});
+        if(error)return /assez/.test(error.message)?error.message:errMsg(error);await load();return null;}});
+  }
   if(b.dataset.a==='rel')ask({title:'Relation avec '+it.nom,fields:[{k:'relation',label:'Relation',type:'select',options:Object.keys(REL),value:it.relation}],
     onOk:v=>save(sb.from('relations').upsert({pays_id:it.id,relation:v.relation}))});
 });
